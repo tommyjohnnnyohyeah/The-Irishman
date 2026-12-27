@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>The Irishman: City Streets — Fan Game Prototype</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#151719;color:#eee;font-family:system-ui,Arial}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none}
+  #hud{position:fixed;inset:12px 12px auto 12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+  .panel{background:#111d;border:1px solid #b18b58;border-radius:9px;padding:9px 12px;box-shadow:0 2px 10px #0007;font-size:12px}
+  #mission{max-width:65%;font-size:13px;line-height:1.35}
+  #hint{position:fixed;left:50%;top:18%;transform:translateX(-50%);background:#111d;border:1px solid #b18b58;border-radius:8px;padding:8px 12px;font-size:12px;text-align:center;display:none}
+  #controls{position:fixed;bottom:20px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+  #stick{width:126px;height:126px;border-radius:50%;background:#ffffff18;border:2px solid #ffffff55;position:relative;pointer-events:auto;touch-action:none}
+  #nub{width:48px;height:48px;border-radius:50%;background:#c6a16b99;border:2px solid #e8c58d;position:absolute;left:37px;top:37px}
+  #buttons{display:flex;flex-direction:column;gap:9px;pointer-events:auto}
+  button{border:1px solid #d1ae7a;background:#241f19e8;color:#fff;border-radius:12px;padding:13px 16px;font-weight:700;font-size:12px;min-width:100px;touch-action:manipulation}
+  button:active{background:#725432}
+  #start{position:fixed;inset:0;background:linear-gradient(#090b0dcc,#090b0dee);display:flex;align-items:center;justify-content:center;padding:24px}
+  #startcard{max-width:420px;background:#191817;border:1px solid #947448;border-radius:16px;padding:25px;box-shadow:0 20px 60px #000}
+  h1{font-size:28px;line-height:1.05;margin:0 0 8px;color:#d6b17a;letter-spacing:1px}
+  p{color:#c6c3bd;line-height:1.55;font-size:14px}
+  #startbtn{width:100%;font-size:15px;margin-top:12px}
+  .small{font-size:11px;color:#8f8b84}
+  @media (min-width:800px){#stick{opacity:.65}button{font-size:13px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div class="panel"><b>THE IRISHMAN</b><br><span style="color:#c6a16b">FAN GAME PROTOTYPE</span></div>
+  <div class="panel" id="mission"><b>MISSION 1: THE MEETING</b><br>Find Russell near the diner.</div>
+</div>
+<div id="hint"></div>
+<div id="controls">
+  <div id="stick"><div id="nub"></div></div>
+  <div id="buttons">
+    <button id="action">INTERACT</button>
+    <button id="vehicle">ENTER / EXIT CAR</button>
+  </div>
+</div>
+<div id="start">
+  <div id="startcard">
+    <div class="small">A FAN-MADE TOP-DOWN ACTION GAME</div>
+    <h1>THE IRISHMAN<br><span style="color:#eee">CITY STREETS</span></h1>
+    <p>Explore a fictional mid-century city as Frank Sheeran. Find Russell, meet your contacts, and drive through the neighborhood.</p>
+    <p><b>Mobile:</b> Use the left control pad to move. INTERACT advances missions. ENTER / EXIT CAR lets you drive.<br><b>Computer:</b> WASD or arrow keys, E to interact, F to enter or exit a car.</p>
+    <button id="startbtn">START GAME</button>
+    <div class="small" style="margin-top:12px">Original fan-made prototype; not affiliated with the film.</div>
+  </div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const hint=document.getElementById('hint'),mission=document.getElementById('mission');
+let W=0,H=0,scale=1;
+function resize(){W=canvas.width=innerWidth*devicePixelRatio;H=canvas.height=innerHeight*devicePixelRatio;scale=devicePixelRatio;ctx.setTransform(scale,0,0,scale,0,0);}
+addEventListener('resize',resize);resize();
+const world={w:2400,h:1800};
+const player={x:350,y:390,r:13,speed:2.4,angle:0,inCar:false};
+const car={x:440,y:430,angle:0,speed:0};
+const npcs=[
+ {x:720,y:520,name:'Russell',color:'#bdad91',mission:0},
+ {x:1430,y:970,name:'Jimmy',color:'#9dabb5',mission:1},
+ {x:1950,y:1320,name:'Contact',color:'#b8a28c',mission:2}
+];
+const buildings=[];
+for(let row=0;row<6;row++)for(let col=0;col<8;col++){
+ let x=100+col*280,y=100+row*270;
+ if((col%2===0&&row%2===0)||(col%2===1&&row%2===1))continue;
+ buildings.push({x,y,w:150+(col%3)*25,h:135+(row%3)*20,c:['#484542','#5a5148','#3f4548','#63594d'][((row+col)%4)]});
+}
+const roads=[{x:0,y:460,w:2400,h:110},{x:0,y:900,w:2400,h:110},{x:600,y:0,w:120,h:1800},{x:1250,y:0,w:120,h:1800},{x:1900,y:0,w:120,h:1800}];
+let stage=0,started=false,toastTimer=0;
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let joy={x:0,y:0,active:false};
+const stick=document.getElementById('stick'),nub=document.getElementById('nub');
+stick.addEventListener('pointerdown',e=>{joy.active=true;stick.setPointerCapture(e.pointerId);moveJoy(e);});
+stick.addEventListener('pointermove',e=>{if(joy.active)moveJoy(e);});
+stick.addEventListener('pointerup',()=>{joy.active=false;joy.x=joy.y=0;nub.style.left='37px';nub.style.top='37px';});
+stick.addEventListener('pointercancel',()=>{joy.active=false;joy.x=joy.y=0;nub.style.left='37px';nub.style.top='37px';});
+function moveJoy(e){let r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),d=Math.hypot(dx,dy),m=Math.min(42,d);joy.x=d?dx/d*m/42:0;joy.y=d?dy/d*m/42:0;nub.style.left=(37+(d?dx/d*m:0))+'px';nub.style.top=(37+(d?dy/d*m:0))+'px';}
+function showHint(t){hint.textContent=t;hint.style.display='block';toastTimer=180;}
+function setMission(t){mission.innerHTML='<b>'+t+'</b><br>'+(['Find Russell near the diner.','Meet Jimmy at the union office.','Drive to the city outskirts.','Free roam: explore the city.'][stage]||'Explore the city.');}
+function interact(){
+ if(stage===0&&Math.hypot(player.x-npcs[0].x,player.y-npcs[0].y)<90){stage=1;showHint('Russell: “You seem like a reliable man, Frank.”');setMission('MISSION 2: THE UNION');}
+ else if(stage===1&&Math.hypot(player.x-npcs[1].x,player.y-npcs[1].y)<90){stage=2;showHint('Jimmy: “I need people I can trust.”');setMission('MISSION 3: THE DRIVE');}
+ else if(stage===2){stage=3;showHint('Mission complete. The city is yours to explore.');setMission('MISSION COMPLETE');}
+ else showHint('Get closer to a character or mission marker to interact.');
+}
+function vehicleToggle(){if(!player.inCar&&Math.hypot(player.x-car.x,player.y-car.y)<65){player.inCar=true;showHint('You got into the car.');}
+ else if(player.inCar){player.inCar=false;player.x=car.x+35;player.y=car.y;showHint('You got out of the car.');}
+ else showHint('Get closer to the parked car.');}
+document.getElementById('action').onclick=interact;document.getElementById('vehicle').onclick=vehicleToggle;
+document.getElementById('startbtn').onclick=()=>{started=true;document.getElementById('start').style.display='none';showHint('Find Russell near the diner.');};
+function collides(x,y,r){for(const b of buildings){if(x+r>b.x&&x-r<b.x+b.w&&y+r>b.y&&y-r<b.y+b.h)return true;}return false;}
+function move(){
+ let dx=(keys['d']||keys['arrowright']?1:0)-(keys['a']||keys['arrowleft']?1:0)+joy.x;
+ let dy=(keys['s']||keys['arrowdown']?1:0)-(keys['w']||keys['arrowup']?1:0)+joy.y;
+ if(Math.hypot(dx,dy)>1){let d=Math.hypot(dx,dy);dx/=d;dy/=d;}
+ if(keys['e']){keys['e']=false;interact();}if(keys['f']){keys['f']=false;vehicleToggle();}
+ if(player.inCar){
+   car.angle=Math.atan2(dy,dx)||car.angle;
+   car.speed+=(dy||dx?0.12:0);car.speed*=0.96;car.speed=Math.min(4,car.speed);
+   if(dx||dy){let nx=car.x+dx*car.speed*2,ny=car.y+dy*car.speed*2;if(!collides(nx,ny,18)){car.x=nx;car.y=ny;}else car.speed*=.25;}
+ }else{
+   if(dx||dy)player.angle=Math.atan2(dy,dx);
+   let nx=player.x+dx*player.speed,ny=player.y+dy*player.speed;
+   if(!collides(nx,player.y,12))player.x=nx;if(!collides(player.x,ny,12))player.y=ny;
+ }
+ player.x=Math.max(20,Math.min(world.w-20,player.x));player.y=Math.max(20,Math.min(world.h-20,player.y));
+}
+function drawPerson(x,y,color,angle,hero=false){
+ ctx.save();ctx.translate(x,y);ctx.fillStyle='#0007';ctx.beginPath();ctx.ellipse(2,9,13,7,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=color;ctx.beginPath();ctx.arc(0,0,hero?13:12,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle=hero?'#e0c5a1':'#d7b99b';ctx.beginPath();ctx.arc(0,-4,6,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#181818';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.cos(angle)*16,Math.sin(angle)*16);ctx.stroke();ctx.restore();
+}
+function drawCar(x,y,a){
+ ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.fillStyle='#080808';ctx.fillRect(-22,-16,44,32);ctx.fillStyle='#6d3e2e';ctx.fillRect(-20,-13,40,26);ctx.fillStyle='#a8b6b7';ctx.fillRect(-10,-10,20,20);ctx.fillStyle='#d7c29a';ctx.fillRect(17,-10,4,6);ctx.fillRect(17,4,4,6);ctx.restore();
+}
+function render(){
+ ctx.clearRect(0,0,innerWidth,innerHeight);
+ const focus=player.inCar?car:player,cx=Math.max(0,Math.min(world.w-innerWidth,focus.x-innerWidth/2)),cy=Math.max(0,Math.min(world.h-innerHeight,focus.y-innerHeight/2));
+ ctx.save();ctx.translate(-cx,-cy);
+ ctx.fillStyle='#292d2d';ctx.fillRect(0,0,world.w,world.h);
+ // city blocks and pavement
+ ctx.fillStyle='#383a38';ctx.fillRect(0,0,world.w,world.h);
+ roads.forEach(r=>{ctx.fillStyle='#252729';ctx.fillRect(r.x,r.y,r.w,r.h);ctx.strokeStyle='#827b69';ctx.lineWidth=2;ctx.setLineDash([22,25]);ctx.beginPath();if(r.w>r.h){ctx.moveTo(r.x,r.y+r.h/2);ctx.lineTo(r.x+r.w,r.y+r.h/2);}else{ctx.moveTo(r.x+r.w/2,r.y);ctx.lineTo(r.x+r.w/2,r.y+r.h);}ctx.stroke();ctx.setLineDash([]);});
+ buildings.forEach(b=>{ctx.fillStyle='#171819';ctx.fillRect(b.x+8,b.y+9,b.w,b.h);ctx.fillStyle=b.c;ctx.fillRect(b.x,b.y,b.w,b.h);ctx.fillStyle='#272a2a';for(let x=b.x+12;x<b.x+b.w-8;x+=27)for(let y=b.y+12;y<b.y+b.h-8;y+=27)ctx.fillRect(x,y,12,13);});
+ // diner landmark
+ ctx.fillStyle='#6d4630';ctx.fillRect(650,375,150,65);ctx.fillStyle='#d0b17a';ctx.fillRect(650,375,150,12);ctx.fillStyle='#eee';ctx.font='bold 14px system-ui';ctx.fillText('DINER',700,415);
+ // mission target
+ let target=stage===0?npcs[0]:stage===1?npcs[1]:stage===2?{x:2050,y:1600,name:'DESTINATION'}:null;
+ if(target){ctx.strokeStyle='#d7b17a';ctx.lineWidth=3;ctx.beginPath();ctx.arc(target.x,target.y,27+Math.sin(Date.now()/250)*4,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#d7b17a';ctx.font='bold 12px system-ui';ctx.fillText(target.name,target.x-25,target.y-38);}
+ npcs.forEach(n=>{drawPerson(n.x,n.y,n.color,0);ctx.fillStyle='#eee';ctx.font='12px system-ui';ctx.fillText(n.name,n.x-20,n.y-23);});
+ drawCar(car.x,car.y,car.angle);
+ if(!player.inCar)drawPerson(player.x,player.y,'#4e6570',player.angle,true);
+ // lamps
+ for(let x=180;x<world.w;x+=380)for(let y=150;y<world.h;y+=360){ctx.fillStyle='#b49a6b';ctx.fillRect(x,y,4,4);}
+ ctx.restore();
+ if(toastTimer>0)toastTimer--;else hint.style.display='none';
+ requestAnimationFrame(render);
+}
+function loop(){if(started)move();requestAnimationFrame(loop);}
+setMission('MISSION 1: THE MEETING');render();loop();
+})();
+</script>
+</body>
+</html>
